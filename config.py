@@ -5,6 +5,26 @@ from dotenv import load_dotenv
 # Load environment variables from .env if present
 load_dotenv()
 
+
+def _normalize_database_url(raw_db_url):
+    """Normalize DATABASE_URL to use psycopg2 explicitly and fall back to SQLite."""
+    if not raw_db_url:
+        return 'sqlite:///hackathons.db'
+
+    cleaned_url = raw_db_url.strip()
+    if not cleaned_url or '[YOUR-PASSWORD]' in cleaned_url:
+        return 'sqlite:///hackathons.db'
+
+    # SQLAlchemy 2.1+ defaults bare postgresql:// URLs to psycopg (v3), whereas
+    # requirements.txt installs psycopg2-binary. Explicitly select +psycopg2.
+    lowered_url = cleaned_url.lower()
+    for prefix in ('postgres://', 'postgresql://', 'postgresql+psycopg://'):
+        if lowered_url.startswith(prefix):
+            return 'postgresql+psycopg2://' + cleaned_url[len(prefix):]
+
+    return cleaned_url
+
+
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY', 'hackathon-tracker-secret-key')
     
@@ -22,14 +42,8 @@ class Config:
                 if user.strip() and pwd.strip():
                     ALLOWED_USERS[user.strip().lower()] = pwd.strip()
     
-    # Database configuration with postgres:// -> postgresql:// conversion
-    raw_db_url = os.environ.get('DATABASE_URL')
-    if raw_db_url and ('[YOUR-PASSWORD]' in raw_db_url or not raw_db_url.strip()):
-        raw_db_url = None  # Fallback to local SQLite until real password is provided
-    elif raw_db_url and raw_db_url.startswith("postgres://"):
-        raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
-    
-    SQLALCHEMY_DATABASE_URI = raw_db_url or 'sqlite:///hackathons.db'
+    # Database configuration with explicit +psycopg2 driver normalization
+    SQLALCHEMY_DATABASE_URI = _normalize_database_url(os.environ.get('DATABASE_URL'))
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     
     # SQLAlchemy Engine Pool Settings (Crucial for Supabase connection poolers)
